@@ -357,19 +357,17 @@ end $$;
 -- 3) VALIDATION + ELO (margin-based) — cœur serveur
 --    Jamais appelable directement par un utilisateur.
 -- ---------------------------------------------------------------------
-create or replace function validate_game(p_game_id uuid)
-returns void language plpgsql security definer set search_path=public,pg_temp as $$
+-- Delta de chaque équipe, d'après l'Elo actuel des joueurs dans le groupe de la partie.
+-- Les 2 partenaires prennent le delta de leur équipe. Identique à eloDeltas() dans src/lib/elo.ts.
+create or replace function game_elo_deltas(p_game_id uuid, out delta_a int, out delta_b int)
+language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare
   g       record;
   ra numeric; rb numeric; ea numeric;
   s_win int; s_lose int; frac numeric; mult numeric; keff numeric; ew numeric;
-  sa int; delta_a int; delta_b int;
-  t char(1); pids uuid[]; b1 int; b2 int; d int; steps int; bonus int;
-  v_rank_before jsonb;
+  sa int;
 begin
-  select * into g from games where id = p_game_id for update;
-  if not found then raise exception 'partie introuvable'; end if;
-  if g.status not in ('en_attente','contestee') then return; end if;   -- garde-fou : déjà traitée
+  select * into g from games where id = p_game_id;
 
   -- Elo moyen de chaque équipe (dans le groupe de la partie)
   select avg(m.elo) into ra
@@ -394,26 +392,22 @@ begin
 
   delta_a := round(keff * (sa       - ea));
   delta_b := round(keff * ((1 - sa) - (1 - ea)));
+end $$;
 
-  -- Répartit le delta d'équipe entre partenaires selon leur bilan de prises
-  -- (réussies − chutées) : 4 % du delta par prise d'écart, plafonné à 20 %.
-  -- Identique à splitTeamDelta() dans src/lib/elo.ts.
-  foreach t in array array['A','B']::char(1)[] loop
-    select array_agg(profile_id) into pids from game_players where game_id = p_game_id and team = t;
-    select coalesce(sum(case when coalesce((r->>'reussi')::boolean,
-                                           (r->>'points_preneur')::int >= (r->>'contrat')::int)
-                             then 1 else -1 end), 0) into b1
-      from jsonb_array_elements(g.rounds) r where r->>'preneur_id' = pids[1]::text;
-    select coalesce(sum(case when coalesce((r->>'reussi')::boolean,
-                                           (r->>'points_preneur')::int >= (r->>'contrat')::int)
-                             then 1 else -1 end), 0) into b2
-      from jsonb_array_elements(g.rounds) r where r->>'preneur_id' = pids[2]::text;
-    d     := case when t = 'A' then delta_a else delta_b end;
-    steps := greatest(-5, least(5, b1 - b2));
-    bonus := sign(steps) * round(abs(d) * abs(steps) * 4 / 100.0);
-    update game_players set elo_delta = d + bonus where game_id = p_game_id and profile_id = pids[1];
-    update game_players set elo_delta = d - bonus where game_id = p_game_id and profile_id = pids[2];
-  end loop;
+create or replace function validate_game(p_game_id uuid)
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
+declare
+  g       record;
+  delta_a int; delta_b int;
+  v_rank_before jsonb;
+begin
+  select * into g from games where id = p_game_id for update;
+  if not found then raise exception 'partie introuvable'; end if;
+  if g.status not in ('en_attente','contestee') then return; end if;   -- garde-fou : déjà traitée
+
+  select d.delta_a, d.delta_b into delta_a, delta_b from game_elo_deltas(p_game_id) d;
+  update game_players set elo_delta = case when team = 'A' then delta_a else delta_b end
+   where game_id = p_game_id;
 
   -- Historise avant/après par joueur (avant de toucher au classement du groupe)
   update game_players gp
@@ -438,6 +432,43 @@ begin
 
   update games set status = 'validee', validated_at = now() where id = p_game_id;
   perform notify_validated(p_game_id, v_rank_before);
+end $$;
+
+-- Recalcule l'Elo d'un groupe en rejouant ses parties validées dans l'ordre, avec la formule actuelle.
+-- À lancer à la main (SQL Editor) après un changement de formule : select recompute_group_elo('<id du groupe>');
+-- Chacun repart de son Elo d'avant sa première partie validée du groupe. Aucune notification envoyée.
+-- Parties jouées / gagnées / perdues inchangées.
+create or replace function recompute_group_elo(p_group uuid)
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
+declare
+  v_game uuid;
+  delta_a int; delta_b int;
+begin
+  perform 1 from group_members where group_id = p_group for update;
+
+  update group_members m
+     set elo = coalesce(debut.elo_before, 1000)
+    from (select distinct on (gp.profile_id) gp.profile_id, gp.elo_before
+            from game_players gp join games ga on ga.id = gp.game_id
+           where ga.group_id = p_group and ga.status = 'validee'
+           order by gp.profile_id, ga.validated_at) debut
+   where m.group_id = p_group and m.profile_id = debut.profile_id;
+
+  for v_game in
+    select id from games where group_id = p_group and status = 'validee' order by validated_at, id
+  loop
+    select d.delta_a, d.delta_b into delta_a, delta_b from game_elo_deltas(v_game) d;
+    update game_players gp
+       set elo_delta  = case when gp.team = 'A' then delta_a else delta_b end,
+           elo_before = m.elo,
+           elo_after  = m.elo + case when gp.team = 'A' then delta_a else delta_b end
+      from group_members m
+     where m.profile_id = gp.profile_id and m.group_id = p_group and gp.game_id = v_game;
+    update group_members m
+       set elo = gp.elo_after
+      from game_players gp
+     where gp.profile_id = m.profile_id and m.group_id = p_group and gp.game_id = v_game;
+  end loop;
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -816,6 +847,8 @@ end $$;
 -- un simple « revoke from public » ne suffit pas, il faut retirer ces rôles explicitement.
 -- Fonctions internes : appelables uniquement depuis les autres fonctions (jamais via l'API).
 revoke execute on function validate_game(uuid)          from public, anon, authenticated;
+revoke execute on function game_elo_deltas(uuid)        from public, anon, authenticated;
+revoke execute on function recompute_group_elo(uuid)    from public, anon, authenticated;
 revoke execute on function process_expired_games()      from public, anon, authenticated;
 revoke execute on function lock_ongoing_game(uuid)      from public, anon, authenticated;
 revoke execute on function set_rounds(uuid,jsonb)       from public, anon, authenticated;

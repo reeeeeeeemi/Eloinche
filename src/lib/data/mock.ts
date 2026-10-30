@@ -5,7 +5,7 @@
  * Utilisateur connecté (≈ auth.uid()) : simulé via localStorage aussi.
  */
 import seed from '@/data/coinche_data.json';
-import { BASE_ELO, bilanPrises, eloDeltas, splitTeamDelta } from '../elo';
+import { BASE_ELO, eloDeltas } from '../elo';
 import { withGuests } from '../guests';
 import { isFinished, totals, winnerOf, withFaussesDonnes } from '../scoring';
 import type {
@@ -160,16 +160,9 @@ function validateGame(db: MockDb, gameId: string) {
     return els.reduce((a, b) => a + b, 0) / els.length;
   };
   const d = eloDeltas(avg('A'), avg('B'), g.winner, g.score_a, g.score_b, g.target);
-  // delta d'équipe réparti entre partenaires selon leur bilan de prises
-  const individual = new Map<string, number>();
-  (['A', 'B'] as Team[]).forEach(t => {
-    const [p1, p2] = gp.filter(x => x.team === t).map(x => x.profile_id);
-    const [d1, d2] = splitTeamDelta(d[t], bilanPrises(g.rounds, p1), bilanPrises(g.rounds, p2));
-    individual.set(p1, d1).set(p2, d2);
-  });
   gp.forEach(row => {
     const p = prof(row.profile_id);
-    const delta = individual.get(row.profile_id)!;
+    const delta = d[row.team];
     row.elo_before = p.elo;
     row.elo_delta = delta;
     row.elo_after = p.elo + delta;
