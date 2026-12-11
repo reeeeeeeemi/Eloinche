@@ -49,7 +49,8 @@ export function isReussi(r: RoundInput): boolean {
  * - réussi (contrat atteint et plus de 81) : preneur = contrat + points, défense = 162 − points
  * - chuté  : preneur = 0, défense = 160 + contrat (162 arrondi)
  * - coinche/surcoinche : (160 + contrat) × 2/×4 au gagnant, 0 au perdant
- * - capot 250 / générale 500 (× coinche), tout au gagnant
+ * - capot annoncé réussi : 250 + 250 = 500 (× coinche) au preneur ; chuté : 250 + 160 = 410 (× coinche) à la défense
+ * - générale 500 (× coinche), tout au gagnant
  * - capot non annoncé (contrat chiffré) : l'équipe qui fait tous les plis compte 250 au lieu de 162
  * - belote : +20 à l'équipe qui l'annonce, quoi qu'il arrive (tout atout : +5 par belote, 4 au plus)
  * - la belote du preneur compte pour remplir le contrat s'il a fait plus que l'adversaire (plus de 81)
@@ -60,7 +61,11 @@ export function computeRound(r: RoundInput): { A: number; B: number } {
   const reussi = isReussi(r);
 
   if (isSpecial(r.contrat)) {
-    const val = (r.contrat === 'generale' ? GENERALE : CAPOT) * r.coinche;
+    // Capot annoncé, comme un contrat chiffré : réussi = contrat (250) + points du capot (250) ;
+    // chuté = contrat (250) + 160 pour la défense.
+    const base = r.contrat === 'generale' ? GENERALE : CAPOT;
+    const bonus = r.contrat === 'capot' ? (reussi ? CAPOT : arrondi(TOTAL_POINTS)) : 0;
+    const val = (base + bonus) * r.coinche;
     s[reussi ? r.preneur : other] = val;
   } else {
     const c = r.contrat as number;
