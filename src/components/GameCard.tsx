@@ -1,15 +1,22 @@
 'use client';
 import Link from 'next/link';
+import { Trash2 } from 'lucide-react';
 import type { GameWithPlayers, Team } from '@/lib/types';
 import { STATUS, fmtDate, signed, timeLeft } from '@/lib/format';
 import { awaitsMe } from '@/lib/validation';
+import { useTwoStep } from '@/lib/useTwoStep';
 
 export function teamNames(g: GameWithPlayers, t: Team) {
   return g.players.filter(p => p.team === t).map(p => p.display_name).join(' - ');
 }
 
-/** groupName : affiché quand on a plusieurs groupes et que la liste les mélange. */
-export function GameCard({ g, uid, groupName }: { g: GameWithPlayers; uid: string | null; groupName?: string }) {
+/**
+ * groupName : affiché quand on a plusieurs groupes et que la liste les mélange.
+ * onDelete : affiche une corbeille en pied de carte (posée à côté du lien, pas dedans).
+ */
+export function GameCard({ g, uid, groupName, onDelete }: {
+  g: GameWithPlayers; uid: string | null; groupName?: string; onDelete?: () => void;
+}) {
   const st = STATUS[g.status];
   const todo = awaitsMe(g, uid);
   const deltaOf = (t: Team) => g.players.find(p => p.team === t)?.elo_delta ?? null;
@@ -26,7 +33,7 @@ export function GameCard({ g, uid, groupName }: { g: GameWithPlayers; uid: strin
     );
   };
 
-  return (
+  const card = (
     <Link href={g.status === 'en_cours' ? `/partie/${g.id}` : `/historique/${g.id}`} className="card" style={{ display: 'block' }}>
       <div className="gc-head">
         <span className="dot" style={{ background: st.color }} aria-label={st.label} />
@@ -52,5 +59,26 @@ export function GameCard({ g, uid, groupName }: { g: GameWithPlayers; uid: strin
         </div>
       )}
     </Link>
+  );
+  if (!onDelete) return card;
+  return (
+    <div style={{ position: 'relative' }}>
+      {card}
+      <DeleteButton onDelete={onDelete} />
+    </div>
+  );
+}
+
+/** Corbeille à confirmer en deux appuis (voir useTwoStep). */
+function DeleteButton({ onDelete }: { onDelete: () => void }) {
+  const two = useTwoStep(3000);
+  return two.armed('x') ? (
+    <button className="gc-delete armed" onClick={() => two.tap('x', onDelete)}>
+      <Trash2 size={16} /> Supprimer ?
+    </button>
+  ) : (
+    <button className="gc-delete" aria-label="Supprimer la partie" onClick={() => two.tap('x', onDelete)}>
+      <Trash2 size={18} />
+    </button>
   );
 }

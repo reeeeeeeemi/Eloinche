@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { History, Plus, Trophy, User } from 'lucide-react';
+import { Fragment } from 'react';
+import { History, Layers, Plus, Trophy, User } from 'lucide-react';
 import { api } from '@/lib/data';
 import { useGroup } from '@/lib/group';
 import { useSession } from '@/lib/session';
@@ -18,7 +19,7 @@ export function BottomNav() {
 
   const items = [
     { href: '/', label: 'Classement', Icon: Trophy, match: (p: string) => p === '/' || p.startsWith('/joueurs') },
-    { href: '/partie', label: 'Partie', Icon: Plus, match: (p: string) => p.startsWith('/partie') || p.startsWith('/nouvelle') },
+    { href: '/partie', label: 'En cours', Icon: Layers, match: (p: string) => p.startsWith('/partie') },
     { href: '/historique', label: 'Historique', Icon: History, match: (p: string) => p.startsWith('/historique'), badge: toValidate },
     { href: '/profil', label: 'Profil', Icon: User, match: (p: string) => p.startsWith('/profil') || p.startsWith('/groupes'), badge: requests },
   ];
@@ -26,12 +27,22 @@ export function BottomNav() {
   return (
     <nav className="nav" aria-label="Navigation principale">
       <div className="nav-inner">
-        {items.map(({ href, label, Icon, match, badge }) => (
-          <Link key={href} href={href} className={match(path) ? 'active' : ''}>
-            <span className="pill"><Icon size={24} strokeWidth={2} /></span>
-            {label}
-            {!!badge && <span className="badge" aria-label={`${badge} en attente`}>{badge}</span>}
-          </Link>
+        {items.map(({ href, label, Icon, match, badge }, i) => (
+          <Fragment key={href}>
+            {/* bouton + au centre, entre les deux premiers et les deux derniers onglets */}
+            {i === 2 && (
+              <div className="nav-fab-slot">
+                <Link href="/nouvelle" className="nav-fab" aria-label="Nouvelle partie">
+                  <Plus size={32} strokeWidth={2.6} />
+                </Link>
+              </div>
+            )}
+            <Link href={href} className={match(path) ? 'active' : ''}>
+              <span className="pill"><Icon size={24} strokeWidth={2} /></span>
+              {label}
+              {!!badge && <span className="badge" aria-label={`${badge} en attente`}>{badge}</span>}
+            </Link>
+          </Fragment>
         ))}
       </div>
     </nav>

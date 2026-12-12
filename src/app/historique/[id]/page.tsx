@@ -12,6 +12,7 @@ import { ATOUTS, beloteLabel, CROIX_MAX, contratLabel, croix, isFinished, isReus
 import { useSession } from '@/lib/session';
 import type { Team } from '@/lib/types';
 import { useData } from '@/lib/useData';
+import { useTwoStep } from '@/lib/useTwoStep';
 import { awaitsMe, missingOverride } from '@/lib/validation';
 
 export default function GameDetailPage() {
@@ -21,6 +22,7 @@ export default function GameDetailPage() {
   const { data: g, loading } = useData(() => api.getGame(id), [id]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const two = useTwoStep(6000);   // 6 s : le temps de lire l'avertissement
 
   if (loading) return <Header back title="Partie" />;
   if (!g) {
@@ -94,12 +96,17 @@ export default function GameDetailPage() {
                   <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.confirmGame(g.id))}>Confirmer</button>
                 )}
                 {finished && (
-                  <button className="btn btn-danger" disabled={busy}
-                    onClick={() => confirm('Contester cette partie ? Elle ne comptera pas, sauf si les 3 autres joueurs confirment. Ta contestation sera visible sur ton profil.') && run(() => api.contestGame(g.id))}>
-                    Contester
+                  <button className={`btn btn-danger ${two.armed('contester') ? 'armed' : ''}`} disabled={busy}
+                    onClick={() => two.tap('contester', () => run(() => api.contestGame(g.id)))}>
+                    {two.armed('contester') ? 'Contester ?' : 'Contester'}
                   </button>
                 )}
               </div>
+            )}
+            {me && two.armed('contester') && (
+              <p className="confirm-hint">
+                Elle ne comptera pas, sauf si les 3 autres joueurs confirment. Ta contestation sera visible sur ton profil.
+              </p>
             )}
             {!me && <p className="small muted" style={{ marginTop: 12 }}>Tu ne joues pas dans cette partie, seuls les joueurs peuvent la confirmer.</p>}
           </div>
@@ -180,9 +187,9 @@ export default function GameDetailPage() {
         </div>
 
         {isCreator && g.status !== 'validee' && (
-          <button className="btn btn-danger btn-block" disabled={busy}
-            onClick={() => confirm('Supprimer définitivement cette partie ?') && run(() => api.deleteGame(g.id), () => router.replace('/historique'))}>
-            Supprimer la partie
+          <button className={`btn btn-danger btn-block ${two.armed('supprimer') ? 'armed' : ''}`} disabled={busy}
+            onClick={() => two.tap('supprimer', () => run(() => api.deleteGame(g.id), () => router.replace('/historique')))}>
+            {two.armed('supprimer') ? 'Supprimer définitivement ?' : 'Supprimer la partie'}
           </button>
         )}
       </main>

@@ -8,6 +8,7 @@ import { useGroup } from '@/lib/group';
 import { useSession } from '@/lib/session';
 import type { Group } from '@/lib/types';
 import { useData } from '@/lib/useData';
+import { useTwoStep } from '@/lib/useTwoStep';
 
 /** Mes groupes : membres, invitations par email, création d'un groupe. */
 export default function GroupesPage() {
@@ -67,6 +68,7 @@ function GroupCard({ g }: { g: Group }) {
   const { data: pending } = useData(() => api.getInvites(g.id), [g.id]);
   const [inviting, setInviting] = useState(false);
   const [email, setEmail] = useState('');
+  const two = useTwoStep(6000);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const owner = g.created_by === uid;
   const current = group?.id === g.id;
@@ -102,23 +104,26 @@ function GroupCard({ g }: { g: Group }) {
 
       <ul className="members">
         {players?.map(p => (
-          <li key={p.id} className="member">
+          <li key={p.id} className="member" style={{ flexWrap: 'wrap' }}>
             <span className="avatar" aria-hidden>{p.display_name.slice(0, 1).toUpperCase()}</span>
             <span className="member-name">
               {p.display_name}{p.id === uid && <span className="muted"> (toi)</span>}
             </span>
             <span className="member-elo">{p.elo}</span>
             {p.id === uid && !owner && (
-              <button className="icon-act" aria-label={`Quitter ${g.name}`} title="Quitter le groupe"
-                onClick={() => confirm(`Quitter le groupe ${g.name} ? Ton Elo dans ce groupe sera perdu.`) && run(() => api.removeMember(g.id, p.id))}>
-                <LogOut size={16} />
+              <button className={`icon-act ${two.armed(p.id) ? 'armed' : ''}`} aria-label={`Quitter ${g.name}`} title="Quitter le groupe"
+                onClick={() => two.tap(p.id, () => run(() => api.removeMember(g.id, p.id)))}>
+                <LogOut size={16} />{two.armed(p.id) && 'Quitter ?'}
               </button>
             )}
             {owner && p.id !== uid && (
-              <button className="icon-act" aria-label={`Retirer ${p.display_name}`} title="Retirer du groupe"
-                onClick={() => confirm(`Retirer ${p.display_name} du groupe ${g.name} ?`) && run(() => api.removeMember(g.id, p.id))}>
-                <UserMinus size={16} />
+              <button className={`icon-act ${two.armed(p.id) ? 'armed' : ''}`} aria-label={`Retirer ${p.display_name}`} title="Retirer du groupe"
+                onClick={() => two.tap(p.id, () => run(() => api.removeMember(g.id, p.id)))}>
+                <UserMinus size={16} />{two.armed(p.id) && 'Retirer ?'}
               </button>
+            )}
+            {two.armed(p.id) && p.id === uid && (
+              <span className="confirm-hint" style={{ flexBasis: '100%', margin: '0 0 8px' }}>Ton Elo dans ce groupe sera perdu.</span>
             )}
           </li>
         ))}

@@ -5,6 +5,7 @@ import { ArrowLeft, MoreVertical, X } from 'lucide-react';
 import { resetMockDb } from '@/lib/data/mock';
 import { DATA_SOURCE } from '@/lib/data';
 import { useSession } from '@/lib/session';
+import { useTwoStep } from '@/lib/useTwoStep';
 
 interface Props {
   title: ReactNode;
@@ -22,6 +23,7 @@ export function Header({ title, back, onBack, right, extra, alignLeft }: Props) 
   const [open, setOpen] = useState(false);
   const { me, email, signOut } = useSession();
   const [copied, setCopied] = useState(false);
+  const two = useTwoStep();
 
   async function copyEmail() {
     try { await navigator.clipboard.writeText(email!); setCopied(true); setTimeout(() => setCopied(false), 1500); }
@@ -63,11 +65,9 @@ export function Header({ title, back, onBack, right, extra, alignLeft }: Props) 
                 {DATA_SOURCE === 'mock' ? 'Changer d’utilisateur' : 'Se déconnecter'}
               </button>
               {DATA_SOURCE === 'mock' && (
-                <button onClick={() => {
-                  setOpen(false);
-                  if (confirm('Remettre les données de test à zéro ? Les parties ajoutées seront perdues.')) resetMockDb();
-                }}>
-                  Réinitialiser les données de test
+                <button className={two.armed('reset') ? 'armed' : ''}
+                  onClick={() => two.tap('reset', () => { setOpen(false); resetMockDb(); })}>
+                  {two.armed('reset') ? 'Confirmer ? Les parties ajoutées seront perdues' : 'Réinitialiser les données de test'}
                 </button>
               )}
             </div>

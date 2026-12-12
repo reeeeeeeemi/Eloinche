@@ -14,6 +14,7 @@ import { useSession } from '@/lib/session';
 import { dealerOf, teamA, teamB } from '@/lib/table';
 import type { Round } from '@/lib/types';
 import { useData } from '@/lib/useData';
+import { useTwoStep } from '@/lib/useTwoStep';
 
 function DealerIcon() {
   return <span className="dealer" title="Distribue" aria-label="Distribue">🃏</span>;
@@ -29,6 +30,7 @@ export default function PartiePage() {
   const [sheet, setSheet] = useState<null | { edit: number | null }>(null);
   const [sel, setSel] = useState<number | null>(null); // manche sélectionnée (barre d'actions)
   const [saving, setSaving] = useState(false);
+  const two = useTwoStep();
   const [err, setErr] = useState<string | null>(null);
   const over = game != null && game.status !== 'en_cours';
 
@@ -150,9 +152,10 @@ export default function PartiePage() {
                 sel === i ? (
                   <div key={i} className="round-actions">
                     <button onClick={() => setSheet({ edit: i })}><Pencil size={22} />Modifier</button>
-                    <button onClick={() => {
-                      if (confirm(`Supprimer la manche ${i + 1} ?`)) { deleteRound(i); setSel(null); }
-                    }}><Trash2 size={22} />Supprimer</button>
+                    <button className={two.armed(`manche-${i}`) ? 'armed' : ''}
+                      onClick={() => two.tap(`manche-${i}`, () => { deleteRound(i); setSel(null); })}>
+                      <Trash2 size={22} />{two.armed(`manche-${i}`) ? 'Supprimer ?' : 'Supprimer'}
+                    </button>
                     <button aria-label="Fermer" onClick={() => setSel(null)}><X size={24} /></button>
                   </div>
                 ) : (
